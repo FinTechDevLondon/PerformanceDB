@@ -5,218 +5,25 @@
 #include <list>
 #include <memory>
 #include <algorithm>
-#include <cctype>
-
-#include <regex>
 
 #include <stdexcept>
 
 
-// it is permitted to initialize these objects directly
-// use of the factory class is not mandatory
-
-class DBData
-{
-
-    public:
-
-    DBData()
-    {
-    }
-
-    virtual
-    ~DBData()
-    {
-    }
-
-    public:
-
-};
-
-// could changes these for templates
-class DBDataInt final : public DBData
-{
-
-    public:
-
-    DBDataInt(const int data)
-        : data{data}
-    {
-    }
-
-    private:
-
-    int data;
-};
-
-class DBDataDouble final : public DBData
-{
-
-    public:
-
-    DBDataDouble(const double data)
-        : data{data}
-    {
-    }
-
-    private:
-
-    double data;
-};
-
-class DBDataString final : public DBData
-{
-
-    public:
-
-    DBDataString(const std::string data)
-        : data{std::move(data)}
-    {
-    }
-
-    private:
-
-    std::string data;
-};
-
-
-class DBDataFactory
-{
-
-    public:
-
-    static DBDataFactory& getFactory()
-    {
-        static DBDataFactory factory;
-        return factory;
-    }
-
-    std::unique_ptr<DBData> create(const std::string& sType, const std::string& sValue)
-    {
-        if(sType == getIntToken())
-        {
-            regexValidateInt(sValue);
-
-            int value{convertToInt(sValue)};
-
-            std::unique_ptr<DBData> data{new DBDataInt(value)};
-            return data;
-        }
-        else if(sType == getDoubleToken() || sType == getFloatToken())
-        {
-            regexValidateDouble(sValue);
-
-            double value{convertToDouble(sValue)};
-
-            std::unique_ptr<DBData> data{new DBDataDouble(value)};
-            return data;
-        }
-        else if(sType == getStringToken())
-        {
-            regexValidateString(sValue);
-
-            std::string value{convertToString(sValue)};
-            
-            std::unique_ptr<DBData> data{new DBDataString(value)};
-            return data;
-        }
-        else
-        {
-            throw std::runtime_error("Invalid type token");
-        }
-    }
-
-    private:
-
-    DBDataFactory()
-    {
-
-    }
-
-    static inline void regexValidateInt(const std::string& value)
-    {
-        std::regex r("^[+-]?[0-9]+$");
-        if(!std::regex_match(value, r))
-        {
-            throw std::runtime_error("Invalid string format for integer type");
-        }
-    }
-
-    static inline void regexValidateDouble(const std::string& value)
-    {
-        std::regex r("^[+-]?[0-9]+[.][0-9]*([e][+-]?[0-9]+)?$");
-        if(!std::regex_match(value, r))
-        {
-            throw std::runtime_error("Invalid string format for floating point type");
-        }
-    }
-
-    static inline void regexValidateString(const std::string& value)
-    {
-        std::regex r("^[[:print:]]*$");
-        if(!std::regex_match(value, r))
-        {
-            throw std::runtime_error("Invalid string format for string type");
-        }
-    }
-
-    static inline std::string convertToString(const std::string& value)
-    {
-        auto lambda = [](auto elem)
-        {
-            return std::isprint(elem);
-        };
-
-        if(!std::all_of(value.begin(), value.end(), lambda))
-        {
-            throw std::runtime_error("Invalid non-printable character");
-        }
-
-        return value;
-    }
-    
-    static int convertToInt(const std::string& value)
-    {
-        std::size_t index;
-        int converted_value{std::stoi(value, &index)};
-
-        if(index != value.size())
-        {
-            throw std::runtime_error("Bad format input");
-        }
-
-        return converted_value;
-    }
-
-    static double convertToDouble(const std::string& value)
-    {
-        return std::stod(value);
-    }
-    
-    static const std::string mStringToken;
-    static const std::string mIntToken;
-    static const std::string mFloatToken;
-    static const std::string mDoubleToken;
-    static std::string getStringToken() { return mStringToken; }
-    static std::string getIntToken() { return mIntToken; }
-    static std::string getFloatToken() { return mFloatToken; }
-    static std::string getDoubleToken() { return mDoubleToken; }
-
-};
-
-const std::string DBDataFactory::mStringToken{"string"};
-const std::string DBDataFactory::mIntToken{"int"};
-const std::string DBDataFactory::mFloatToken{"float"};
-const std::string DBDataFactory::mDoubleToken{"double"};
 
 
 
+#include "dbdata.h"
 #include "dbtable.h"
 
+
+#include "myformat.h"
 
 
 int main()
 {
+
+    myformat::do_test();
+    std::cout << "all tests completed successfully" << std::endl;
 
     std::vector<std::string> tokens
     {
@@ -291,9 +98,30 @@ int main()
     {
         std::unique_ptr<DBTable> table(DBTableFactory::getFactory().create(it));
 
-        dbtables.insert(std::move(table));
+        dbtables.push_back(std::move(table));
     }
 
+    // add a column
+    const std::unique_ptr<DBTable> &table(*dbtables.begin());
+    table->AddColumnInt("intColumn", false);
+    table->AddColumnInt("floatColumn", true);
+    table->AddColumnInt("stringColumn", true);
+
+    std::vector<std::pair<std::string, std::unique_ptr<DBData>>> data_values
+    {
+        {"intColumn", new DBDataInt(42)},
+        {"floatColumn", new DBDataDouble(3.14)},
+        {"stringColumn", new DBDataString("hello world")}
+    };
+
+    try
+    {
+        table->AddData(data_values);
+    }
+    catch(const std::runtime_error& e)
+    {
+        std::cout << e.what() << std::endl;
+    }
 
 
 
