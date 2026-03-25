@@ -36,10 +36,14 @@ class DBTable
         public:
 
         void Insert(const std::string &column_name, std::unique_ptr<DBData> data);
-        void Insert(const std::pair<const std::string, std::unique_ptr<DBData>> &data);
+        //void Insert(const std::pair<const std::string, std::unique_ptr<DBData>> &data);
+        void Insert(/*const*/ std::pair<const std::string, std::unique_ptr<DBData>> &data);
 
-        data_t::const_iterator begin() const;
-        data_t::const_iterator end() const;
+        data_t::const_iterator cbegin() const;
+        data_t::const_iterator cend() const;
+
+        data_t::iterator begin();
+        data_t::iterator end();
 
         private:
 
@@ -88,11 +92,17 @@ class DBTable
     void AddColumnDouble(const std::string name, const bool nullable, const std::optional<double> default_value = std::optional<double>());
     void AddColumnString(const std::string name, const bool nullable, const std::optional<std::string> default_value = std::optional<std::string>());
 
-    void AddData(std::vector<std::pair<const std::string, std::unique_ptr<DBData>>> data);
+    typedef std::vector<std::pair<const std::string, std::unique_ptr<DBData>>> data_external_format_t;
+    //void AddData(std::vector<std::pair<const std::string, std::unique_ptr<DBData>>> data);
+    void AddData(data_external_format_t &data);
 
     // interface to add data to table using an external type table row
     // DBTableRow
     void AddData(const DBTableRow& row);
+
+    // destructive version, transfers ownership of unique_ptr objects using
+    // std::move()
+    void AddData(DBTableRow& row);
 
     private:
 
@@ -176,8 +186,11 @@ class DBTable
     };
 
 
-
+    // better to use value symantics here?
     std::list<std::unique_ptr<DBTableColumnBase>> table_columns;
+    
+    std::list<std::unique_ptr<DBTableRowInternal>> table_rows;
+
     //std::list<std::unique_ptr<DBData>> table_data;
     // currently not used ^
 

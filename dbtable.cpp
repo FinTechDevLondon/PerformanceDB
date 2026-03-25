@@ -34,6 +34,7 @@ void DBTable::AddColumnInt(const std::string name, const bool nullable, const st
         std::unique_ptr<DBTableColumnInt> column(new DBTableColumnInt(name));
         column->SetNullable(nullable);
         column->SetDefaultValue(default_value);
+        table_columns.push_back(std::move(column));
     }
     else
     {
@@ -42,6 +43,7 @@ void DBTable::AddColumnInt(const std::string name, const bool nullable, const st
             std::unique_ptr<DBTableColumnInt> column(new DBTableColumnInt(name));
             column->SetNullable(nullable);
             column->SetDefaultValue(default_value);
+            table_columns.push_back(std::move(column));
         }
         else
         {
@@ -57,6 +59,7 @@ void DBTable::AddColumnDouble(const std::string name, const bool nullable, const
         std::unique_ptr<DBTableColumnDouble> column(new DBTableColumnDouble(name));
         column->SetNullable(nullable);
         column->SetDefaultValue(default_value);
+        table_columns.push_back(std::move(column));
     }
     else
     {
@@ -65,6 +68,7 @@ void DBTable::AddColumnDouble(const std::string name, const bool nullable, const
             std::unique_ptr<DBTableColumnDouble> column(new DBTableColumnDouble(name));
             column->SetNullable(nullable);
             column->SetDefaultValue(default_value);
+        table_columns.push_back(std::move(column));
         }
         else
         {
@@ -80,6 +84,7 @@ void DBTable::AddColumnString(const std::string name, const bool nullable, const
         std::unique_ptr<DBTableColumnString> column(new DBTableColumnString(name));
         column->SetNullable(nullable);
         column->SetDefaultValue(default_value);
+        table_columns.push_back(std::move(column));
     }
     else
     {
@@ -88,6 +93,7 @@ void DBTable::AddColumnString(const std::string name, const bool nullable, const
             std::unique_ptr<DBTableColumnString> column(new DBTableColumnString(name));
             column->SetNullable(nullable);
             column->SetDefaultValue(default_value);
+        table_columns.push_back(std::move(column));
         }
         else
         {
@@ -97,7 +103,8 @@ void DBTable::AddColumnString(const std::string name, const bool nullable, const
 }
 
 // TODO: add interface using a DBRow object
-void DBTable::AddData(std::vector<std::pair<const std::string, std::unique_ptr<DBData>>> data)
+//void DBTable::AddData(std::vector<std::pair<const std::string, std::unique_ptr<DBData>>> &data)
+void DBTable::AddData(data_external_format_t &data)
 {
     //DBRow ... construct a database row here
 
@@ -105,15 +112,56 @@ void DBTable::AddData(std::vector<std::pair<const std::string, std::unique_ptr<D
     DBTableRow row;
 
     //for(const auto& [key, value] : data)
-    for(const auto& element : data)
+    for(/*const*/ auto& element : data)
     {
         // this will thow if the same name is used twice
         row.Insert(element);
     }
 }
 
+// destructive
+void DBTable::AddData(DBTableRow& row)
+{
+    std::unique_ptr<DBTableRowInternal> row_internal(new DBTableRowInternal);
+
+    // row is external type
+    for(auto& element : row)
+    {
+        // get name of incoming table row
+        const auto &column_name_external(element.first);
+        //      auto &column_data_external(element.second); // unique_ptr<DBData>
+
+        // check if there is a column with the correct name
+        bool contains_column_with_name(ContainsColumnWithName(column_name_external));
+        
+        if(contains_column_with_name)
+        {
+            // try to insert data, this will fail if there is already an element with the same name
+            try
+            {
+                // need to create a copy of the data using a clone operation and move it into the new row ?
+                //row_internal.Insert(column_name_external, std::move(column_data_external));
+                row_internal->Insert(column_name_external, std::move(element.second));
+            }
+            catch(const std::exception& e)
+            {
+                std::string error_string(myformat::format("Column with name {} has already contains data for this row", column_name_external));
+                throw std::runtime_error(error_string);
+            }
+        }
+        else
+        {
+            const std::string error_string(myformat::format("Column with name {} does not exist in database table", column_name_external));
+            throw std::runtime_error(error_string);
+        }
+    }
+
+    table_rows.push_back(std::move(row_internal));
+}
+
 // interface to add data
 // converts an external type row to an internal type row
+/*
 void DBTable::AddData(const DBTableRow& row)
 {
     DBTableRowInternal row_internal;
@@ -136,15 +184,15 @@ void DBTable::AddData(const DBTableRow& row)
                 // need to create a copy of the data using a clone operation and move it into the new row ?
 
                 DBData *p(column_data_external->Clone());
-                if(dynamic_cast<DBDataInt>(p))
+                if(dynamic_cast<DBDataInt*>(p))
                 {
                     row_internal.Insert(column_name_external, std::unique_ptr<DBDataInt>(p));
                 }
-                else if(dynamic_cast<DBDataDouble>(p))
+                else if(dynamic_cast<DBDataDouble*>(p))
                 {
                     row_internal.Insert(column_name_external, std::unique_ptr<DBDataInt>(p));
                 }
-                else if(dynamic_cast<DBDataString>(p))
+                else if(dynamic_cast<DBDataString*>(p))
                 {
                     row_internal.Insert(column_name_external, std::unique_ptr<DBDataInt>(p));
                 }
@@ -166,15 +214,16 @@ void DBTable::AddData(const DBTableRow& row)
         }
     }
 }
+*/
 
 // check the table columns for a column with the name `name`
 // returns true if a column exists with name `name`, false otherwise
 bool DBTable::ContainsColumnWithName(const std::string& name)
 {
-    auto predicate = [&column_name_external](const auto &column)
+    auto predicate = [&name](const auto &column)
     {
-        return column.GetName() == column_name_external;
-    }
+        return column->GetName() == name;
+    };
 
     const auto it(std::find_if(table_columns.cbegin(), table_columns.cend(), predicate));
     
@@ -192,27 +241,37 @@ bool DBTable::ContainsColumnWithName(const std::string& name)
 
 
 
-void DBTable::DBTableRowInternal::Insert(const std::string &column_name, std::unique_ptr data)
+void DBTable::DBTableRowInternal::Insert(const std::string &column_name, std::unique_ptr<DBData> data)
 {
-    DBTable::DBTableRowInernal::data.insert(std::make_pair(column_name, data));
+    DBTable::DBTableRowInternal::data.insert(std::make_pair(column_name, std::move(data)));
 }
 
-void DBTable::DBTableRow::Insert(const std::string column_name, std::unique_ptr<DBData> data)
+void DBTable::DBTableRow::Insert(const std::string& column_name, std::unique_ptr<DBData> data)
 {
-    DBTable::DBTableRow::data.insert(std::make_pair(column_name, data));
+    DBTable::DBTableRow::data.insert(std::make_pair(column_name, std::move(data)));
 }
 
-void DBTable::DBTableRow::Insert(const std::pair<const std::string, std::unique_ptr<DBData>> &data)
+void DBTable::DBTableRow::Insert(/*const*/ std::pair<const std::string, std::unique_ptr<DBData>> &data)
 {
-    DBTable::DBTableRow::data.insert(data);
+    DBTable::DBTableRow::data.insert(std::move(data));
 }
 
-DBTable::DBTableRow::data_t::const_iterator DBTable::DBTableRow::begin() const
+DBTable::DBTableRow::data_t::const_iterator DBTable::DBTableRow::cbegin() const
+{
+    return data.cbegin();
+}
+
+DBTable::DBTableRow::data_t::const_iterator DBTable::DBTableRow::cend() const
+{
+    return data.cend();
+}
+
+DBTable::DBTableRow::data_t::iterator DBTable::DBTableRow::begin()
 {
     return data.begin();
 }
 
-DBTable::DBTableRow::data_t::const_iterator DBTable::DBTableRow::end() const
+DBTable::DBTableRow::data_t::iterator DBTable::DBTableRow::end()
 {
     return data.end();
 }
@@ -260,6 +319,7 @@ void DBTable::DBTableRowInternal::Insert(const std::pair<const std::string, std:
 // this doesn't currently work becuase it requires access to the columns of the dbdatable
 // which there is no access for currently - would require adding a function to get these
 // columns or permit access via public or friend
+/*
 void DBTable::DBTableRowInternal::BuildFromExternal(const DBTableRow& external_row, const DBTable& table)
 {
     for(const auto& element : external_row)
@@ -300,6 +360,7 @@ void DBTable::DBTableRowInternal::BuildFromExternal(const DBTableRow& external_r
         }
     }
 }
+*/
 
     //std::map<std::string, std::unique_ptr<DBData>> data;
 
@@ -324,7 +385,7 @@ DBTable::DBTableColumnBase::~DBTableColumnBase()
 
 void DBTable::DBTableColumnBase::SetNullable(const bool nullable)
 {
-    void DBTable::DBTableColumnBase::nullable = nullable;
+    DBTable::DBTableColumnBase::nullable = nullable;
 }
 
 bool DBTable::DBTableColumnBase::GetNullable() const
@@ -347,7 +408,7 @@ void DBTable::DBTableColumnBase::ValidateName(const std::string name)
 void DBTable::DBTableColumnBase::SetName(const std::string name)
 {
     ValidateName(name);
-    this->name = name;
+    DBTable::DBTableColumnBase::name = name;
 }
 
 std::string DBTable::DBTableColumnBase::GetName() const
@@ -366,13 +427,13 @@ void DBTable::DBTableColumnInt::SetDefaultValue(const std::optional<int> default
     if(GetNullable())
     {
         // can be null value as default
-        this->default_value = default_value.value();
+        DBTable::DBTableColumnInt::default_value = default_value.value();
     }
     else
     {
         if(default_value.has_value())
         {
-            this->default_value = default_value.value();
+            DBTable::DBTableColumnInt::default_value = default_value.value();
         }
         else
         {
@@ -392,13 +453,13 @@ void DBTable::DBTableColumnDouble::SetDefaultValue(const std::optional<double> d
     if(GetNullable())
     {
         // can be null value as default
-        this->default_value = default_value.value();
+        DBTable::DBTableColumnDouble::default_value = default_value.value();
     }
     else
     {
         if(default_value.has_value())
         {
-            this->default_value = default_value.value();
+            DBTable::DBTableColumnDouble::default_value = default_value.value();
         }
         else
         {
@@ -417,13 +478,13 @@ void DBTable::DBTableColumnString::SetDefaultValue(const std::optional<std::stri
     if(GetNullable())
     {
         // can be null value as default
-        this->default_value = default_value.value();
+        DBTable::DBTableColumnString::default_value = default_value.value();
     }
     else
     {
         if(default_value.has_value())
         {
-            this->default_value = default_value.value();
+            DBTable::DBTableColumnString::default_value = default_value.value();
         }
         else
         {

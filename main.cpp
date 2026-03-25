@@ -5,6 +5,7 @@
 #include <list>
 #include <memory>
 #include <algorithm>
+#include <utility>
 
 #include <stdexcept>
 
@@ -107,11 +108,11 @@ int main()
     table->AddColumnInt("floatColumn", true);
     table->AddColumnInt("stringColumn", true);
 
-    std::vector<std::pair<std::string, std::unique_ptr<DBData>>> data_values
+    DBTable::data_external_format_t data_values
     {
-        {"intColumn", new DBDataInt(42)},
-        {"floatColumn", new DBDataDouble(3.14)},
-        {"stringColumn", new DBDataString("hello world")}
+        {"intColumn", std::unique_ptr<DBData>(new DBDataInt(42))},
+        {"floatColumn", std::unique_ptr<DBData>(new DBDataDouble(3.14))},
+        {"stringColumn", std::unique_ptr<DBData>(new DBDataString("hello world"))}
     };
 
     try
